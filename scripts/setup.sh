@@ -33,6 +33,19 @@ EOF
   esac
 done
 
+# Fail before touching anything: `set -e` would otherwise stop halfway, after
+# .env and the certificates exist, at the first Traefik route render.
+if ! command -v envsubst >/dev/null 2>&1; then
+  cat >&2 <<'EOF'
+ERROR: envsubst not found. setup.sh uses it to render the Traefik routes.
+  macOS:          brew install gettext
+  Debian/Ubuntu:  sudo apt-get install -y gettext-base
+  RHEL/Fedora:    sudo dnf install -y gettext
+Then re-run ./scripts/setup.sh.
+EOF
+  exit 1
+fi
+
 rand_hex() {
   openssl rand -hex 24
 }
@@ -443,6 +456,9 @@ fi
 
 if [ "$MODE" = "dev" ] && { [ "${certs_generated}" = true ] || [ ! -f certs/ca-bundle.pem ]; }; then
   echo "Building CA bundle for daemon HTTPS trust..."
+  # If this pull fails (no Docker Hub login), the bundle holds only cert.pem and
+  # public HTTPS still works: the bind lands inside /etc/ssl/certs, and Go reads
+  # that whole directory as well as SSL_CERT_FILE unless SSL_CERT_DIR is set.
   docker run --rm --entrypoint cat "deskree/tetrixaidb:${TETRIX_IMAGE_TAG}" \
     /etc/ssl/certs/ca-certificates.crt > certs/ca-bundle.pem 2>/dev/null || true
   cat certs/cert.pem >> certs/ca-bundle.pem

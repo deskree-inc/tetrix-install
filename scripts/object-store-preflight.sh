@@ -57,8 +57,10 @@ This bundle (1.0) runs SeaweedFS, which has its OWN volume. Starting it now woul
 point the daemon at an EMPTY object store: every entity still lists from
 PostgreSQL and every content read returns nothing, with no error anywhere.
 
-  1. Go back to the 0.9.x bundle and run scripts/migrate-object-store.sh
-     (ADR-0037 D7); reconcile it against the entity table.
+  1. Ask your Deskree representative for the object-store migration tool
+     (migrate-object-store.sh, ADR-0037 D7). No release of this bundle ships
+     it, the 0.9.x ones included. Run it on your 0.9.x install, with MinIO
+     still running, and reconcile it against the entity table.
   2. Set OBJECT_STORE_MIGRATION_COMPLETE=true in .env.
   3. Re-run setup.sh. Keep the MinIO volume until you have signed off — it is
      your rollback.
