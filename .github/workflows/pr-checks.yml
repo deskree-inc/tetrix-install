@@ -35,6 +35,13 @@ jobs:
           set -euo pipefail
           chmod +x scripts/assert-download-latest.sh
           scripts/assert-download-latest.sh
+      # Offline (a stub docker): a new install refuses to start on another install's
+      # volumes; its own COMPOSE_PROJECT_NAME or an existing .env is not refused.
+      - name: setup.sh refuses another install's volumes
+        run: |
+          set -euo pipefail
+          chmod +x scripts/assert-setup-volume-guard.sh
+          scripts/assert-setup-volume-guard.sh
 
       # The daemon expands daemon/config.yaml with Go's os.ExpandEnv, which
       # substitutes the EMPTY STRING for anything unset and reports nothing. A
