@@ -7,8 +7,9 @@ Deskree GitHub repository.
 Latest published release: **1.1.38**
 ([GitHub Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.38)).
 This tree's `VERSION` is **1.1.38**, plus unreleased installer fixes since the tag: `setup.sh`
-checks for `envsubst` before it changes anything, and the 0.9.x object-store refusal says how to
-get the migration tool. No pin, env or compose change.
+checks for `envsubst` before it changes anything, the 0.9.x object-store refusal says how to
+get the migration tool, and `download.sh --latest` installs the newest release without a version
+or checksum. No pin, env or compose change.
 
 1.1.38 (published) matches Helm chart 1.1.38 and is a Helm-only fix. Every first-party image pin
 is exactly the one 1.1.37 shipped, and so are the compose file, the env and every script a
@@ -366,9 +367,26 @@ if it is missing.
 
 ### 1 — Get these files
 
-**Production (recommended):** download the checksummed release asset from this
-repository. The SHA-256 is also in the `public-release.json` asset of the
-[v1.1.38 Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.38) (`bundle_sha256`):
+**Newest release:** `--latest` installs the newest published release of this
+repository. The command doesn't change from release to release:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/deskree-inc/tetrix-install/main/scripts/download.sh \
+  | bash -s -- --latest ~/tetrix-docker
+cd ~/tetrix-docker
+```
+
+It reads `version` and `bundle_sha256` from that release's `public-release.json`,
+prints the version it resolved, then downloads and verifies the bundle exactly as
+`--version` does. It stops without downloading the bundle if that file can't be
+fetched or doesn't hold a valid version and checksum. The checksum comes from the
+**same** GitHub release as the bundle, so it catches a broken or truncated
+download, not a tampered release.
+
+**Pinned version (stricter):** pass the exact version and a SHA-256 you took from
+the release page or from Deskree. It is the `bundle_sha256` field of the
+`public-release.json` asset of the
+[v1.1.38 Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.38):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/deskree-inc/tetrix-install/main/scripts/download.sh \
@@ -376,8 +394,9 @@ curl -fsSL https://raw.githubusercontent.com/deskree-inc/tetrix-install/main/scr
 cd ~/tetrix-docker
 ```
 
-`download.sh` refuses to run unless it gets **both** `--version` and `--sha256`,
-and it verifies the checksum before extracting anything.
+In this mode `download.sh` refuses to run unless it gets **both** `--version` and
+`--sha256`. It verifies the checksum before extracting anything. `--latest` cannot
+be combined with `--version`, `--sha256` or `--dev-main`.
 
 Already cloned this repo? `cd` into it — the repository root **is** the compose
 bundle.
@@ -394,7 +413,7 @@ curl -fsSL https://raw.githubusercontent.com/deskree-inc/tetrix-install/main/scr
   | bash -s -- --dev-main ~/tetrix-docker
 ```
 
-`--dev-main` cannot be combined with `--version` / `--sha256`.
+`--dev-main` cannot be combined with `--version` / `--sha256` or `--latest`.
 
 </details>
 

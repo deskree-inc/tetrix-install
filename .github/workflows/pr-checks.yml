@@ -28,6 +28,13 @@ jobs:
           set -euo pipefail
           chmod +x scripts/assert-published-pins.sh
           scripts/assert-published-pins.sh
+      # Offline (a stub curl serves public-release.json): --latest refuses to mix
+      # with the other modes and never downloads a bundle on bad metadata.
+      - name: download.sh --latest refuses and fails closed
+        run: |
+          set -euo pipefail
+          chmod +x scripts/assert-download-latest.sh
+          scripts/assert-download-latest.sh
 
       # The daemon expands daemon/config.yaml with Go's os.ExpandEnv, which
       # substitutes the EMPTY STRING for anything unset and reports nothing. A
