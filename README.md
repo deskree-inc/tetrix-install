@@ -4,12 +4,17 @@ Public installers for **Tetrix Enterprise**: Docker Compose (this repository)
 and Helm via a published OCI chart. You do **not** need access to any other
 Deskree GitHub repository.
 
-Latest published release: **1.1.37**
-([GitHub Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.37)).
-This tree's `VERSION` is **1.1.38** (not released yet), matching Helm chart 1.1.38. 1.1.38 is a
-Helm-only fix. Every first-party image pin is exactly the one 1.1.37 shipped, and so are the
-compose file, the env and every script a customer runs. Only `VERSION` and these notes differ, so
-that the two installers keep one shared number. There is no migration and no new env. In 1.1.38:
+Latest published release: **1.1.38**
+([GitHub Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.38)).
+This tree's `VERSION` is **1.1.38**, plus unreleased installer fixes since the tag: `setup.sh`
+checks for `envsubst` before it changes anything, the 0.9.x object-store refusal says how to
+get the migration tool, and `download.sh --latest` installs the newest release without a version
+or checksum. No pin, env or compose change.
+
+1.1.38 (published) matches Helm chart 1.1.38 and is a Helm-only fix. Every first-party image pin
+is exactly the one 1.1.37 shipped, and so are the compose file, the env and every script a
+customer runs. Only `VERSION` and these notes differ, so that the two installers keep one shared
+number. There is no migration and no new env. In 1.1.38:
 
 - **A Helm install with many settings switched on can be upgraded again.** Helm stores one release
   as `base64(gzip(json(release)))` in a single Kubernetes Secret, and Kubernetes caps a Secret's
@@ -312,7 +317,7 @@ TLS (cert-manager ClusterIssuer **or** a pre-created TLS secret).
 ```bash
 helm upgrade --install tetrix \
   oci://registry-1.docker.io/deskree/tetrixaidb-chart \
-  --version 1.1.33 \
+  --version 1.1.38 \
   --namespace tetrix --create-namespace \
   --timeout 25m --wait=false \
   --set ingress.host=tetrix.yourcompany.com \
@@ -329,7 +334,7 @@ A starter values file is in [`helm/values-example.yaml`](helm/values-example.yam
 A commented customer-safe skeleton is [`helm/values-reference.yaml`](helm/values-reference.yaml).
 The curated parameter catalog (every typical key, Table 1.8-G secret keys, unlicensed
 path, external DBs, opt-in collectors) is **[`HELM.md`](HELM.md)**.
-You can also `helm show values oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.33`
+You can also `helm show values oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.38`
 for the machine-readable full catalog.
 
 **Without a license token** (Docker Hub / air-gapped / your own mirror).
@@ -338,7 +343,7 @@ secret first or pods stay in `ImagePullBackOff`:
 
 ```bash
 helm upgrade --install tetrix \
-  oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.33 \
+  oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.38 \
   --namespace tetrix --create-namespace \
   --timeout 25m --wait=false \
   --set ingress.host=tetrix.yourcompany.com \
@@ -355,22 +360,43 @@ secret explicitly with `--set secrets.<name>=…` if you need to.
 
 ## Docker Compose — evaluation and single-host
 
-Requires Docker + Compose v2.24+, `openssl`, `curl`, and `python3`.
+Requires Docker + Compose v2.24+, `openssl`, `curl`, `python3` and `envsubst`.
+`envsubst` comes from GNU gettext and is not on a stock macOS: `brew install gettext`
+(Debian/Ubuntu: `apt-get install gettext-base`). `setup.sh` stops with this hint
+if it is missing.
 
 ### 1 — Get these files
 
-**Production (recommended):** download the checksummed release asset from this
-repository. The SHA-256 is also in the `public-release.json` asset of the
-[v1.1.33 Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.33) (`bundle_sha256`):
+**Newest release:** `--latest` installs the newest published release of this
+repository. The command doesn't change from release to release:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/deskree-inc/tetrix-install/main/scripts/download.sh \
-  | bash -s -- --version 1.1.33 --sha256 f2ce2747fd3b53b46428950fb47c5b20d670279f5c2fe71e2881fb628873faff ~/tetrix-docker
+  | bash -s -- --latest ~/tetrix-docker
 cd ~/tetrix-docker
 ```
 
-`download.sh` refuses to run unless it gets **both** `--version` and `--sha256`,
-and it verifies the checksum before extracting anything.
+It reads `version` and `bundle_sha256` from that release's `public-release.json`,
+prints the version it resolved, then downloads and verifies the bundle exactly as
+`--version` does. It stops without downloading the bundle if that file can't be
+fetched or doesn't hold a valid version and checksum. The checksum comes from the
+**same** GitHub release as the bundle, so it catches a broken or truncated
+download, not a tampered release.
+
+**Pinned version (stricter):** pass the exact version and a SHA-256 you took from
+the release page or from Deskree. It is the `bundle_sha256` field of the
+`public-release.json` asset of the
+[v1.1.38 Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.38):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/deskree-inc/tetrix-install/main/scripts/download.sh \
+  | bash -s -- --version 1.1.38 --sha256 b774b9905fc8ec94c22c59ca8ac0210a271cf99ceed57ef1cc39f521974f5037 ~/tetrix-docker
+cd ~/tetrix-docker
+```
+
+In this mode `download.sh` refuses to run unless it gets **both** `--version` and
+`--sha256`. It verifies the checksum before extracting anything. `--latest` cannot
+be combined with `--version`, `--sha256` or `--dev-main`.
 
 Already cloned this repo? `cd` into it — the repository root **is** the compose
 bundle.
@@ -387,7 +413,7 @@ curl -fsSL https://raw.githubusercontent.com/deskree-inc/tetrix-install/main/scr
   | bash -s -- --dev-main ~/tetrix-docker
 ```
 
-`--dev-main` cannot be combined with `--version` / `--sha256`.
+`--dev-main` cannot be combined with `--version` / `--sha256` or `--latest`.
 
 </details>
 
