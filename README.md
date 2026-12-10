@@ -6,9 +6,31 @@ Deskree GitHub repository.
 
 Latest published release: **1.1.39**
 ([GitHub Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.39)).
-1.1.39 matches Helm chart 1.1.39 and keeps every first-party image pin 1.1.38 shipped: no image
-had a newer runtime build. No migration; one new optional `.env` key, `COMPOSE_PROJECT_NAME`.
-In 1.1.39:
+This tree's `VERSION` is **1.1.40**, not published yet. It matches Helm chart 1.1.40 and moves
+the daemon/remote to `sha-c97172b` and the collectors and pack runner to `sha-6163252`. No
+migration; two new optional daemon env keys. In 1.1.40:
+
+- **Syncs no longer stall on the search index as it grows.** The keyword index (Meilisearch) made
+  every metadata key filterable and kept facet search on, so each write rebuilt a filter table per
+  key, and a write took longer the bigger the index got. On a large install, writes reached the
+  daemon's 30 s wait and every sync failed. The daemon now makes only `type`, `origin_type`,
+  `org_id`, `category_ids` and the metadata keys in `MEILI_FILTERABLE_METADATA_KEYS` filterable
+  (default `provider,service,region,language,file,natural_key`), turns facet search off, and waits
+  up to `MEILI_TASK_TIMEOUT` (default 120 s) for a write. A filter on any other metadata key is
+  applied to the hits after the search: best-effort on keyword search, exact on vector search and
+  in `list_entities` (tetrix-ee#269).
+- **The code index writes in slices and retries a slow write as a slice.** It used to fall back to
+  one write per item when the search index was slow; it now retries the 50-item slice with
+  back-off and splits it only to isolate a bad item (tetrix-collectors#1727).
+- **Upgrade note:** the new daemon's first start changes the search index settings, so
+  Meilisearch rebuilds the index once and holds writes until it finishes. Measured at about one
+  minute for 69k entities. Upgrade the daemon and the collectors together, as this release does.
+- **Helm only:** the bundled Meilisearch memory limit is 4Gi (was 2Gi), so its cache can hold a
+  large index. This Compose bundle sets no memory limit on Meilisearch.
+
+1.1.39 (published) matches Helm chart 1.1.39 and keeps every first-party image pin 1.1.38 shipped:
+no image had a newer runtime build. No migration; one new optional `.env` key,
+`COMPOSE_PROJECT_NAME`. In 1.1.39:
 
 - **A failed first vault setup no longer loses the vault's keys.** `vault operator init` returns
   the only copy of the unseal key and root token. `vault-init.sh` used to hold them until the end

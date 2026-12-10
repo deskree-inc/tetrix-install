@@ -4,24 +4,25 @@
 # A customer install's 0.8.41 lock wanted tetrix-licensing:sha-48d76f3 (amd64 child
 # sha256:8b99820c… moved → MANIFEST_UNKNOWN) and tetrixaidb{,-remote}:sha-7dd9f22
 # (also unpublished on GHCR). sha-48d76f3 resolves again, but not to the bytes that
-# lock recorded, so it stays forbidden. Current pins match Helm 1.1.37 (collectors sha-1361407 is
-# tetrix-collectors main 1361407f, the merge of #1680, publish-image run 45694645014, still baking the
-# cli-v0.6.8 CLI (GHCR index sha256:51510227ea39); it adds NO migration — the control-plane schema
-# stays at 0052_sandbox_refusal_counts, where 1.1.36 left it; the pack runner sha-1361407 is the same
-# merge, publish-pack-runner-image run 45694644970 (GHCR index sha256:d43c2a86a02f); front-end
-# sha-02d1f72 is front-end main 02d1f72a, the merge of #387, publish-image run 45700788768 (GHCR index
-# sha256:bfb20c204f5a); the collectors pin is deliberately NOT main's tip 1928ed20 — 1361407f..1928ed20
-# is three markdown files and published no image, so the newest published ancestor is the pin;
-# daemon/remote sha-fbd9dbe is tetrix-ee main fbd9dbe, docker-build-push run 44203307177, the indexer's
-# Vue/Svelte parser fix and no store migration; gateway sha-0d55284 is gateway#53, docker-build-push run
-# 42860903238, a CI-only rebuild of sha-6fd804d; sha-3f7baca and sha-d83d976 were cancelled before they
-# pushed, so they are forbidden; the admin-api trio sha-349d602, audit-logs sha-2a150cc and iam sha-04b1e55
-# (Keycloak 26.8.1, tetrix-iam#64) are unchanged;
+# lock recorded, so it stays forbidden. Current pins match Helm 1.1.40 (daemon/remote sha-c97172b is
+# tetrix-ee main c97172b, the merge of #269, docker-build-push run 48482237659 (GHCR index
+# sha256:4ec6eae332da / sha256:eb8b02fd039e): narrower Meilisearch filterable attributes, facet search
+# off, a 120s write wait, no store migration; collectors sha-6163252 is tetrix-collectors main 61632527,
+# the merge of #1727, publish-image run 48482206810, still baking the cli-v0.6.8 CLI (GHCR index
+# sha256:e27e380106ea): slice-level retry of pending-task timeouts, no migration — the control-plane
+# schema stays at 0052_sandbox_refusal_counts; the pack runner sha-6163252 is the same merge,
+# publish-pack-runner-image run 48482206727 (GHCR index sha256:4ef6f7c3b6f8); the daemon and collectors
+# move together — a daemon without the collectors' slice retry turns the upgrade's index rebuild into
+# one-entity writes; front-end sha-02d1f72 is front-end main 02d1f72a, the merge of #387, publish-image
+# run 45700788768 (GHCR index sha256:bfb20c204f5a); gateway sha-0d55284 is gateway#53, docker-build-push
+# run 42860903238, a CI-only rebuild of sha-6fd804d; sha-3f7baca and sha-d83d976 were cancelled before
+# they pushed, so they are forbidden; the admin-api trio sha-349d602, audit-logs sha-2a150cc and iam
+# sha-04b1e55 (Keycloak 26.8.1, tetrix-iam#64) are unchanged;
 # each tag resolved on ghcr.io/deskree-inc for linux/amd64 + linux/arm64):
-#   daemon/remote      sha-fbd9dbe
+#   daemon/remote      sha-c97172b
 #   licensing/updater  sha-349d602  (do not republish 8b99820c)
-#   collectors         sha-1361407
-#   pack-runner        sha-1361407
+#   collectors         sha-6163252
+#   pack-runner        sha-6163252
 #   frontend           sha-02d1f72
 #   iam                sha-04b1e55
 #   admin-api          sha-349d602
@@ -81,12 +82,12 @@ for name, text, forbidden in (
             errors.append(f"{name} still pins unpublished {tag}")
 
 required_env = (
-    ("TETRIX_IMAGE_TAG=sha-fbd9dbe", "TETRIX_IMAGE_TAG"),
+    ("TETRIX_IMAGE_TAG=sha-c97172b", "TETRIX_IMAGE_TAG"),
     ("KEYCLOAK_IMAGE_TAG=sha-04b1e55", "KEYCLOAK_IMAGE_TAG"),
     ("FRONTEND_IMAGE_TAG=sha-02d1f72", "FRONTEND_IMAGE_TAG"),
     ("AUDIT_LOGS_IMAGE_TAG=sha-2a150cc", "AUDIT_LOGS_IMAGE_TAG"),
-    ("COLLECTORS_IMAGE_TAG=sha-1361407", "COLLECTORS_IMAGE_TAG"),
-    ("PACK_RUNNER_IMAGE_TAG=sha-1361407", "PACK_RUNNER_IMAGE_TAG"),
+    ("COLLECTORS_IMAGE_TAG=sha-6163252", "COLLECTORS_IMAGE_TAG"),
+    ("PACK_RUNNER_IMAGE_TAG=sha-6163252", "PACK_RUNNER_IMAGE_TAG"),
     ("ADMIN_API_IMAGE_TAG=sha-349d602", "ADMIN_API_IMAGE_TAG"),
     ("LICENSING_IMAGE_TAG=sha-349d602", "LICENSING_IMAGE_TAG"),
     ("UPDATER_IMAGE_TAG=sha-349d602", "UPDATER_IMAGE_TAG"),
@@ -94,18 +95,18 @@ required_env = (
 )
 for needle, label in required_env:
     if needle not in env:
-        errors.append(f".env.example must pin {needle} (Helm 1.1.37)")
+        errors.append(f".env.example must pin {needle} (Helm 1.1.40)")
 
 # Collectors and the pack runner are two images built from one tetrix-collectors commit, so they
 # share a tag. Each gets its own needle: a future release may publish one without the other, and a
 # single shared needle would pass while only one of them had moved.
 required_compose = (
-    (":-sha-fbd9dbe}", "daemon/remote"),
+    (":-sha-c97172b}", "daemon/remote"),
     (":-sha-04b1e55}", "iam"),
     ("${FRONTEND_IMAGE_TAG:-sha-02d1f72}", "frontend"),
     (":-sha-2a150cc}", "audit-logs"),
-    ("${COLLECTORS_IMAGE_TAG:-sha-1361407}", "collectors"),
-    ("${PACK_RUNNER_IMAGE_TAG:-sha-1361407}", "pack-runner"),
+    ("${COLLECTORS_IMAGE_TAG:-sha-6163252}", "collectors"),
+    ("${PACK_RUNNER_IMAGE_TAG:-sha-6163252}", "pack-runner"),
     (":-sha-349d602}", "admin-api/licensing/updater"),
     (":-sha-0d55284}", "gateway"),
 )
@@ -126,8 +127,8 @@ for var, tag in re.findall(r"^([A-Z_]+_IMAGE_TAG)=(sha-[0-9a-f]+)\s*$", uncommen
         errors.append(f".env.example pins {var}={tag}, not {expected[var]}")
 
 # setup.sh's CA-bundle fallback must be the same daemon tag as compose.
-if "TETRIX_IMAGE_TAG:-sha-fbd9dbe" not in setup:
-    errors.append("scripts/setup.sh must fall back to the compose daemon pin sha-fbd9dbe")
+if "TETRIX_IMAGE_TAG:-sha-c97172b" not in setup:
+    errors.append("scripts/setup.sh must fall back to the compose daemon pin sha-c97172b")
 
 login_active = uncomment(login)
 if "pull --quiet" in login_active or "pull -q" in login_active:
@@ -149,6 +150,6 @@ print("ok")
 PY
 
 if [[ "$fail" -eq 0 ]]; then
-  ok "public compose pins match Helm 1.1.37 published tags and does not pass --quiet"
+  ok "public compose pins match Helm 1.1.40 published tags and does not pass --quiet"
 fi
 exit "$fail"
