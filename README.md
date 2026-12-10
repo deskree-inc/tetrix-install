@@ -4,11 +4,11 @@ Public installers for **Tetrix Enterprise**: Docker Compose (this repository)
 and Helm via a published OCI chart. You do **not** need access to any other
 Deskree GitHub repository.
 
-Latest published release: **1.1.38**
-([GitHub Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.38)).
-This tree's `VERSION` is **1.1.39**, not published yet. It matches Helm chart 1.1.39 and keeps
-every first-party image pin 1.1.38 shipped: no image had a newer runtime build. No migration; one
-new optional `.env` key, `COMPOSE_PROJECT_NAME`. In 1.1.39:
+Latest published release: **1.1.39**
+([GitHub Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.39)).
+1.1.39 matches Helm chart 1.1.39 and keeps every first-party image pin 1.1.38 shipped: no image
+had a newer runtime build. No migration; one new optional `.env` key, `COMPOSE_PROJECT_NAME`.
+In 1.1.39:
 
 - **A failed first vault setup no longer loses the vault's keys.** `vault operator init` returns
   the only copy of the unseal key and root token. `vault-init.sh` used to hold them until the end
@@ -328,7 +328,7 @@ TLS (cert-manager ClusterIssuer **or** a pre-created TLS secret).
 ```bash
 helm upgrade --install tetrix \
   oci://registry-1.docker.io/deskree/tetrixaidb-chart \
-  --version 1.1.38 \
+  --version 1.1.39 \
   --namespace tetrix --create-namespace \
   --timeout 25m --wait=false \
   --set ingress.host=tetrix.yourcompany.com \
@@ -345,7 +345,7 @@ A starter values file is in [`helm/values-example.yaml`](helm/values-example.yam
 A commented customer-safe skeleton is [`helm/values-reference.yaml`](helm/values-reference.yaml).
 The curated parameter catalog (every typical key, Table 1.8-G secret keys, unlicensed
 path, external DBs, opt-in collectors) is **[`HELM.md`](HELM.md)**.
-You can also `helm show values oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.38`
+You can also `helm show values oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.39`
 for the machine-readable full catalog.
 
 **Without a license token** (Docker Hub / air-gapped / your own mirror).
@@ -354,7 +354,7 @@ secret first or pods stay in `ImagePullBackOff`:
 
 ```bash
 helm upgrade --install tetrix \
-  oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.38 \
+  oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.39 \
   --namespace tetrix --create-namespace \
   --timeout 25m --wait=false \
   --set ingress.host=tetrix.yourcompany.com \
@@ -397,11 +397,11 @@ download, not a tampered release.
 **Pinned version (stricter):** pass the exact version and a SHA-256 you took from
 the release page or from Deskree. It is the `bundle_sha256` field of the
 `public-release.json` asset of the
-[v1.1.38 Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.38):
+[v1.1.39 Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.39):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/deskree-inc/tetrix-install/main/scripts/download.sh \
-  | bash -s -- --version 1.1.38 --sha256 b774b9905fc8ec94c22c59ca8ac0210a271cf99ceed57ef1cc39f521974f5037 ~/tetrix-docker
+  | bash -s -- --version 1.1.39 --sha256 ef82518178cdf8924fa344f720c72495e4e24138a75fd64b038de5c357555466 ~/tetrix-docker
 cd ~/tetrix-docker
 ```
 
