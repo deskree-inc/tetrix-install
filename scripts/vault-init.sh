@@ -158,6 +158,14 @@ if ! vault status | grep -q 'Initialized.*true'; then
     echo "init parse failed" >&2
     exit 1
   }
+  # These are the only copy. Write them before any other vault call: if one fails, the next
+  # run reads them back from $EXISTING (the same file) instead of stopping at "initialized
+  # outside this stack". The complete file replaces this one at the end of the run. Twin of
+  # the Kubernetes Job's initialize + save-init-keys steps (the chart's assert-vault-init-keys-survive.sh).
+  tmp="${OUT}.tmp"
+  printf 'VAULT_UNSEAL_KEY=%s\nVAULT_ROOT_TOKEN=%s\n' "$VAULT_UNSEAL_KEY" "$VAULT_ROOT_TOKEN" >"$tmp"
+  mv -f "$tmp" "$OUT"
+  echo "vault initialized; keys written to $OUT"
 fi
 : "${VAULT_UNSEAL_KEY:?no unseal key — vault was initialized outside this stack}"
 : "${VAULT_ROOT_TOKEN:?no root token — vault was initialized outside this stack}"

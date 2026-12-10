@@ -6,13 +6,21 @@ Deskree GitHub repository.
 
 Latest published release: **1.1.38**
 ([GitHub Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.38)).
-This tree's `VERSION` is **1.1.38**, plus unreleased installer fixes since the tag: `setup.sh`
-checks for `envsubst` before it changes anything, the 0.9.x object-store refusal says how to
-get the migration tool, and `download.sh --latest` installs the newest release without a version
-or checksum. `setup.sh` also refuses a new install that would share another install's Docker volumes
-(set `COMPOSE_PROJECT_NAME` to run two side by side), and it no longer prints "Stack is starting"
-when `docker compose up -d` failed, for example on an image pull. No pin or compose change; one new
-optional `.env` key, `COMPOSE_PROJECT_NAME`.
+This tree's `VERSION` is **1.1.39**, not published yet. It matches Helm chart 1.1.39 and keeps
+every first-party image pin 1.1.38 shipped: no image had a newer runtime build. No migration; one
+new optional `.env` key, `COMPOSE_PROJECT_NAME`. In 1.1.39:
+
+- **A failed first vault setup no longer loses the vault's keys.** `vault operator init` returns
+  the only copy of the unseal key and root token. `vault-init.sh` used to hold them until the end
+  of its run, so a failure in between (in Kubernetes, a DNS lookup on a new cluster) left a vault
+  nobody could unseal, and every retry stopped at "initialized outside this stack". The keys are
+  now written to `vault.env` right after init, and a re-run reads them back. The Helm chart gets
+  the same fix in its vault-init Job.
+- **`setup.sh`** checks for `envsubst` before it changes anything, refuses a new install that
+  would share another install's Docker volumes (set `COMPOSE_PROJECT_NAME` to run two side by
+  side), and no longer prints "Stack is starting" when `docker compose up -d` failed, for example
+  on an image pull. The 0.9.x object-store refusal says how to get the migration tool.
+- **`download.sh --latest`** installs the newest release without a version or checksum.
 
 1.1.38 (published) matches Helm chart 1.1.38 and is a Helm-only fix. Every first-party image pin
 is exactly the one 1.1.37 shipped, and so are the compose file, the env and every script a
