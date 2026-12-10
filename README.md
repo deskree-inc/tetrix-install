@@ -9,7 +9,10 @@ Latest published release: **1.1.38**
 This tree's `VERSION` is **1.1.38**, plus unreleased installer fixes since the tag: `setup.sh`
 checks for `envsubst` before it changes anything, the 0.9.x object-store refusal says how to
 get the migration tool, and `download.sh --latest` installs the newest release without a version
-or checksum. No pin, env or compose change.
+or checksum. `setup.sh` also refuses a new install that would share another install's Docker volumes
+(set `COMPOSE_PROJECT_NAME` to run two side by side), and it no longer prints "Stack is starting"
+when `docker compose up -d` failed, for example on an image pull. No pin or compose change; one new
+optional `.env` key, `COMPOSE_PROJECT_NAME`.
 
 1.1.38 (published) matches Helm chart 1.1.38 and is a Helm-only fix. Every first-party image pin
 is exactly the one 1.1.37 shipped, and so are the compose file, the env and every script a
@@ -435,7 +438,15 @@ Put your Deskree license token in `.env` as `LICENSE_TOKEN=…` **before** setup
 - Fetch Deskree license verify keys
 - Mint the `registry.deskree.com` credential and run `docker compose up -d`
 
-Wait 3–6 minutes, then open **https://tetrix.local/**
+Wait 3–6 minutes, then open **https://tetrix.local/**. If setup ends with `Install FAILED`
+instead, read the error above it. An image pull that failed with `EOF` or a timeout only needs
+`./scripts/setup.sh` to be run again: it reuses everything it generated.
+
+**One install per project name.** The compose project is named `tetrix`, which also names the
+volumes (`tetrix_postgres-data`, …). A second install on the same Docker host needs its own
+`COMPOSE_PROJECT_NAME` in `.env` before its first setup, or it would share the first install's
+data. `setup.sh` refuses a new install that finds another install's volumes and says how to
+proceed.
 
 | What | URL |
 |------|-----|
@@ -569,7 +580,9 @@ mirroring a chart change, refresh the lock with
 | `pull access denied` / `unauthorized` for `deskree/*` | Credential expired (≤ 1 h). `./scripts/registry-login.sh`, then retry. Install `./scripts/install-credential-timer.sh` on long-lived hosts. |
 | No licence, or air-gapped host | Set `TETRIX_IMAGE_ORIGIN=` and `TETRIX_BROKER_ENABLED=false` in `.env` |
 | Blank UI / crypto errors | Re-run `./scripts/setup.sh` (fixes `/etc/hosts` + certs) |
-| `password authentication failed` | `docker compose down -v` then `./scripts/setup.sh` |
+| `REFUSING TO START: Docker volumes for the compose project 'tetrix' already exist` | Another install's data is on this host and this `.env` is new. Set `COMPOSE_PROJECT_NAME` in `.env` for a separate install, or copy that install's `.env` here. Never `docker compose down -v` here to get past it: that deletes the other install's data. |
+| `Install FAILED: 'docker compose up -d' exited … before it started anything` | Usually an image pull. `EOF`, timeout or reset: re-run `./scripts/setup.sh`. `unauthorized`: `./scripts/registry-login.sh`, then re-run. |
+| `password authentication failed` | This `.env` does not match the volumes' passwords. If the volumes are another install's, see the `REFUSING TO START` row. If they are this install's and you do not need the data: `docker compose down -v`, then `./scripts/setup.sh` |
 | Keycloak not ready | `docker compose logs keycloak keycloak-provision` |
 | Collectors worker / OpenBao | `docker compose logs vault-init vault-unseal collectors-worker` |
 | License paste fails with `unknown_kid` | Re-run `./scripts/setup.sh`, recreate `licensing`, then re-paste |

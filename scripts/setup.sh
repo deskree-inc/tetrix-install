@@ -331,6 +331,51 @@ if [ "$MODE" = "dev" ] && [ ! -f .env ]; then
   echo "Created .env from .env.example"
 fi
 
+# ── Another install's volumes (dev only) ─────────────────────────────────────
+# docker-compose.yml names the project `tetrix`, so every bundle on one Docker host shares ONE set
+# of volumes unless COMPOSE_PROJECT_NAME says otherwise. MEASURED: a second bundle unpacked into a
+# new directory resolved to the same project as an older install's `tetrix_*` volumes. Starting it
+# would put brand-new passwords on that install's PostgreSQL (which refuses them), and a later
+# `docker compose down -v` run from the new directory would delete the OLD install's data.
+#
+# A NEW install is one whose .env has no POSTGRES_PASSWORD yet: an upgrade or a re-run carries its
+# .env, so it never trips this. Checked before any password is generated, so a refused run leaves
+# nothing behind and is refused again on a re-run until the operator decides.
+guard_foreign_volumes() {
+  [ -z "$(get_env_key POSTGRES_PASSWORD)" ] || return 0
+  docker info >/dev/null 2>&1 || return 0   # no engine: the start step reports that itself
+  # Same precedence as compose: the environment, then .env, then the file's top-level `name:`.
+  local project="${COMPOSE_PROJECT_NAME:-}"
+  [ -n "${project}" ] || project="$(get_env_key COMPOSE_PROJECT_NAME | tr -d "\"'")"
+  [ -n "${project}" ] || project="$(sed -n 's/^name:[[:space:]]*//p' docker-compose.yml | head -n1 | tr -d "\"'[:space:]")"
+  [ -n "${project}" ] || return 0
+  local vols
+  vols="$(docker volume ls -q --filter "label=com.docker.compose.project=${project}" 2>/dev/null || true)"
+  [ -n "${vols}" ] || return 0
+  cat >&2 <<EOF
+REFUSING TO START: Docker volumes for the compose project '${project}' already exist on this
+host, but this directory's .env is new. They belong to another Tetrix install (or an earlier
+one you removed without deleting its data):
+
+$(printf '%s\n' "${vols}" | sed 's/^/  /')
+
+Starting here would use that install's data with new passwords, and a later
+'docker compose down -v' from this directory would delete it. Choose one:
+
+  - A separate install next to the old one: add a project name of your own to .env, then
+    re-run ./scripts/setup.sh. Use lowercase letters, digits, '-' or '_':
+        COMPOSE_PROJECT_NAME=tetrix2
+    Both installs use ports 80 and 443, so only one can run at a time.
+  - Moving or upgrading that install into this directory: copy its .env here, then re-run.
+  - You no longer need that data: remove the volumes listed above yourself (docker volume rm),
+    then re-run. That deletes the old install's data for good.
+EOF
+  exit 1
+}
+if [ "$MODE" = "dev" ]; then
+  guard_foreign_volumes
+fi
+
 if [ "$MODE" = "cloud" ]; then
   # Cloud validates; it never generates or persists. Every required key was
   # rendered from Vault into the tmpfs env before this ran.
@@ -526,7 +571,7 @@ chmod +x postgres/initdb/*.sh scripts/*.sh 2>/dev/null || true
 
 cat <<EOF
 
-Bootstrap complete (Keycloak full stack).
+Configuration ready (.env, certificates, routes). Once the stack is up:
 
   Web UI:     https://${TETRIX_HOST}/
   Sign-in:    https://${TETRIX_HOST}/auth
@@ -612,6 +657,26 @@ echo "Starting stack (docker compose up -d)..."
 # into the gate below, which names the service and prints its log.
 up_rc=0
 docker compose up -d || up_rc=$?
+
+# `up -d` pulls every missing image BEFORE it creates a container, so a failed pull leaves the
+# project with no containers at all. MEASURED: a registry.deskree.com token request that answered
+# EOF on one of ~19 parallel pulls ended `up` here, and this script then printed "Stack is
+# starting. Wait 3–6 minutes" over a stack that did not exist. Say what happened and stop.
+if [ "${up_rc}" -ne 0 ] && [ -z "$(docker compose ps -aq 2>/dev/null)" ]; then
+  cat >&2 <<EOF
+
+Install FAILED: 'docker compose up -d' exited ${up_rc} before it started anything (see its error
+above). Nothing is running.
+
+Most often an image pull failed:
+  - "EOF", "timeout" or "connection reset": a network or registry hiccup. Re-run
+    ./scripts/setup.sh. It is safe to re-run: it reuses .env, the certificates and every
+    password it generated, and images that already downloaded are not fetched again.
+  - "unauthorized" or "access denied": the registry credential is missing or expired. Run
+    ./scripts/registry-login.sh, then re-run ./scripts/setup.sh.
+EOF
+  exit 1
+fi
 
 # `docker compose up -d` exits 0 even when a `restart: "no"` one-shot exits non-zero — MEASURED
 # on #235: keycloak-owner-org-sync printed "ERROR: could not ensure /orgs", exited 1, and this
@@ -730,6 +795,18 @@ if [ -f runtime/vault.env ]; then
   fi
 fi
 
+if [ "${provision_failed}" -ne 0 ]; then
+  if [ "${up_rc}" -ne 0 ]; then
+    echo "Install FAILED: 'docker compose up -d' exited ${up_rc} (see its error above)." >&2
+  else
+    echo "Install FAILED: one or more provisioning one-shots exited non-zero (see above)." >&2
+  fi
+  echo "The stack is NOT correctly provisioned. Fix the cause and re-run this script —" >&2
+  echo "'docker compose up -d' restarts an exited one-shot, so a fixed provisioner is re-run and" >&2
+  echo "re-checked. If the error above is an image pull (EOF, timeout), a plain re-run is enough." >&2
+  exit 1
+fi
+
 cat <<EOF
 
 Stack is starting. Wait 3–6 minutes, then open https://${TETRIX_HOST}/
@@ -756,11 +833,3 @@ TETRIX_IMAGE_ORIGIN= in .env and use your own docker login.)
 Existing Logto volumes are unsupported — wipe with: docker compose down -v
 
 EOF
-
-if [ "${provision_failed}" -ne 0 ]; then
-  echo "Install FAILED: one or more provisioning one-shots exited non-zero (see above)." >&2
-  echo "The stack is up but is NOT correctly provisioned. Fix the cause and re-run this script —" >&2
-  echo "'docker compose up -d' restarts an exited one-shot, so a fixed provisioner is re-run and" >&2
-  echo "re-checked." >&2
-  exit 1
-fi
