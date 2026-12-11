@@ -1524,7 +1524,7 @@ services:
     restart: unless-stopped
 
   traefik:
-    image: traefik:v3.3
+    image: traefik:v3.8.2@sha256:72627d0bb6cf903d5bf83bc5c7ed623172b1d1abc3dd750cc00fb8f6890fe531
     depends_on:
       keycloak:
         condition: service_healthy

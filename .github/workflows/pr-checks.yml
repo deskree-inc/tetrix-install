@@ -8,6 +8,7 @@ on:
       - "docker-compose.yml"
       - ".env.example"
       - ".github/workflows/**"
+      - "traefik/**"
 
 permissions:
   contents: read
@@ -95,3 +96,22 @@ jobs:
           chmod +x scripts/assert-chart-compose-collectors-env.sh
           scripts/assert-chart-compose-collectors-env.sh --self-test
           scripts/assert-chart-compose-collectors-env.sh
+
+  # Static: the Traefik image is an exact v3 tag pinned by digest, both TLS modes
+  # render a TLS 1.2 floor without an explicit curve or cipher list, and HSTS is off
+  # unless asked for. Runtime: the pinned Traefik runs the real rendered config and
+  # collectors routes in front of stubs, on a local throwaway network, and the check
+  # looks at the redirect, TLS 1.1 and 1.2, the X25519MLKEM768 group and a dot-segment
+  # path. It sends nothing to any install and proves nothing about a deployed edge.
+  compose-edge:
+    name: Compose edge (Traefik pin, TLS policy, HSTS)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Self-test, then static and runtime checks
+        run: |
+          set -euo pipefail
+          pip install -q pyyaml
+          chmod +x scripts/assert-compose-edge.sh
+          scripts/assert-compose-edge.sh --self-test
+          scripts/assert-compose-edge.sh

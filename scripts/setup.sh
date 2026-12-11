@@ -546,6 +546,7 @@ envsubst '${TETRIX_HOST}' < "${TRAEFIK_SRC}/dynamic/routes-collectors.yml.tpl" >
 # tenant only gets ACME because /etc/tetrix/cloud.env says so, and the renderer
 # refuses acme outside cloud mode or for a non-platform hostname.
 TETRIX_TLS_MODE="${TETRIX_TLS_MODE:-self_signed}" \
+TETRIX_HSTS_MAX_AGE="${TETRIX_HSTS_MAX_AGE:-$(get_env_key TETRIX_HSTS_MAX_AGE)}" \
 TETRIX_HOST="${TETRIX_HOST}" \
 TETRIX_TRAEFIK_DIR="${TRAEFIK_DIR}" \
 TETRIX_DEPLOYMENT_MODE="${MODE}" \

@@ -12,6 +12,10 @@
 #                                the entrypoint that uses it. Cloud only, and
 #                                only for a *.tetrix.deskree.com host.
 #
+# The websecure marker also carries the optional Strict-Transport-Security
+# middleware (TETRIX_HSTS_MAX_AGE), rendered into the same http: key as the
+# certResolver because two http: keys would be a duplicate.
+#
 # The markers are separate on purpose: the resolver is a top-level key and the
 # certResolver belongs INSIDE websecure. Appending one `entryPoints:` block to
 # another would be a duplicate YAML key, and the last one wins — silently
