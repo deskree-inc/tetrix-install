@@ -7,16 +7,22 @@
 #   scripts/assert-compose-edge.sh --self-test  prove each check fails on a bad input
 #
 # STATIC (PyYAML, no Docker): the traefik service image is an exact v3.x.y tag with a
-# sha256 digest; both TLS modes render a TLS 1.2 floor and no curvePreferences or
-# cipherSuites key (an explicit list would drop the default post-quantum group);
+# sha256 digest; both TLS modes render a TLS 1.2 floor and no curvePreferences key
+# (an explicit curve list would drop the default post-quantum group; cipherSuites only
+# selects TLS 1.2 suites and cannot, so it is allowed);
 # HSTS is absent by default, present only for a 1-9 digit max age, and refused otherwise.
 #
 # RUNTIME (Docker, network for the first pull): the pinned Traefik runs with the REAL
 # rendered config and the real collectors route templates, in front of stub backends,
 # on a throwaway network with a throwaway certificate. It then checks that plain HTTP
 # redirects to HTTPS, that TLS 1.1 is refused and TLS 1.2 works, that an OpenSSL 3.5
-# client negotiates X25519MLKEM768, that a dot-segment path never reaches the backend
-# as the internal path, and that Strict-Transport-Security appears only when asked for.
+# client negotiates X25519MLKEM768, that literal and %2e%2e dot-segments are resolved
+# before routing (the stub must log exactly the internal-deny rewrite), and that
+# Strict-Transport-Security appears only when asked for. Encoded slashes (..%2f) are NOT
+# covered: they still reach the backend through /hooks, which the gateway verifier owns.
+# EDGE_IMAGE=<ref> runs the runtime part against another Traefik image (negative controls).
+# Every container and the network this script starts are named w2-1752u1-* and removed
+# by exact name on exit.
 # Nothing here contacts an install: every request goes to the local container.
 # shellcheck disable=SC2015,SC2016  # ok() always succeeds; envsubst takes a literal variable list
 set -uo pipefail
@@ -40,7 +46,7 @@ bad() { printf '  FAIL: %s\n' "$1"; fail=$((fail + 1)); }
 static_checks() {
   local root="$1"
   python3 - "$root" <<'PY'
-import os, re, subprocess, sys, tempfile
+import os, re, shutil, subprocess, sys, tempfile
 import yaml
 
 root = sys.argv[1]
@@ -63,8 +69,11 @@ else:
 
 render = os.path.join(root, "scripts", "render-traefik-tls.sh")
 
+# One scratch root for this run, removed on exit; every render goes under it.
+scratch = tempfile.mkdtemp(prefix="edge-render.")
+
 def run(mode, hsts, host, deploy):
-    out = tempfile.mkdtemp(prefix="edge-render.")
+    out = tempfile.mkdtemp(dir=scratch)
     env = dict(os.environ, TETRIX_TLS_MODE=mode, TETRIX_HOST=host,
                TETRIX_DEPLOYMENT_MODE=deploy, TETRIX_TRAEFIK_DIR=out,
                TETRIX_HSTS_MAX_AGE=hsts)
@@ -99,10 +108,10 @@ for name, (mode, host, deploy) in modes.items():
             ok(f"{label}: tls.options.default.minVersion is VersionTLS12")
         else:
             bad(f"{label}: tls.options.default.minVersion is {floor!r}, want VersionTLS12")
-        if re.search(r"curvePreferences|cipherSuites", text):
-            bad(f"{label}: an explicit curve or cipher list is rendered (it would drop the default post-quantum group)")
+        if "curvePreferences" in text:
+            bad(f"{label}: curvePreferences is rendered (an explicit curve list would drop the default post-quantum group)")
         else:
-            ok(f"{label}: no curvePreferences or cipherSuites key")
+            ok(f"{label}: no curvePreferences key")
         wsec = (static.get("entryPoints") or {}).get("websecure") or {}
         mw = ((wsec.get("http") or {}).get("middlewares")) or []
         sts = ((((tls.get("http") or {}).get("middlewares") or {}).get("security-headers") or {}).get("headers") or {}).get("stsSeconds")
@@ -133,6 +142,7 @@ for value in ("abc", "1000000000", "-1", "10;rm", "1.5", " 5"):
     else:
         bad(f"TETRIX_HSTS_MAX_AGE={value!r} was not refused (exit {p.returncode})")
 
+shutil.rmtree(scratch, ignore_errors=True)
 sys.exit(1 if failures else 0)
 PY
 }
@@ -144,24 +154,44 @@ verdict_redirect()   { printf '%s' "$1" | tr -d '\r' | awk 'NR==1{c=$2} tolower(
 verdict_tls11_refused() { printf '%s' "$1" | grep -qi 'alert protocol version'; }
 verdict_tls12_ok()   { printf '%s' "$1" | grep -q 'Protocol version: TLSv1.2'; }
 verdict_pq_group()   { printf '%s' "$1" | grep -q 'Negotiated TLS1.3 group: X25519MLKEM768'; }
-verdict_path_not_reached() { ! printf '%s' "$1" | grep -Eq '^GET .*(/api/v1/internal|\.\.)'; }
+# Positive: the stub must have logged exactly the internal-deny rewrite. A 301, an
+# empty response or a curl failure all fail this, as does the raw path reaching the stub.
+verdict_path_denied() { printf '%s' "$1" | grep -q '^GET /__tetrix/not-routed '; }
+verdict_status_200() { printf '%s' "$1" | tr -d '\r' | grep -qE '^HTTP/[0-9.]+ 200'; }
 verdict_has_hsts()   { printf '%s' "$1" | tr -d '\r' | grep -qi '^strict-transport-security: max-age=31536000$'; }
 
 runtime_checks() {
   command -v docker >/dev/null 2>&1 || { bad "docker is not available, the runtime check cannot run"; return; }
   local image
-  image="$(python3 -c 'import sys,yaml;print(yaml.safe_load(open(sys.argv[1]))["services"]["traefik"]["image"])' "${ROOT}/docker-compose.yml")" \
+  image="${EDGE_IMAGE:-}"
+  [ -n "$image" ] || image="$(python3 -c 'import sys,yaml;print(yaml.safe_load(open(sys.argv[1]))["services"]["traefik"]["image"])' "${ROOT}/docker-compose.yml")" \
     || { bad "cannot read the traefik image from docker-compose.yml"; return; }
 
   names=()
   work="$(mktemp -d "${TMPDIR:-/tmp}/assert-compose-edge.XXXXXX")"
-  net="edgechk-$$"
+  net="w2-1752u1-net-$$"
+  # Removes exactly what this run created: the containers in names[] (exact names),
+  # its own network and its own temp directory. No pattern, no prune.
   cleanup() {
     for n in "${names[@]:-}"; do [ -n "$n" ] && docker rm -f "$n" >/dev/null 2>&1; done
     docker network rm "$net" >/dev/null 2>&1
-    rm -rf "$work"
+    rm -rf "${work:?}"
   }
   trap cleanup EXIT
+
+  # Pull with a bounded retry so a registry blip is not a red check.
+  pull_retry() {
+    local ref="$1" a
+    for a in 1 2 3; do
+      docker image inspect "$ref" >/dev/null 2>&1 && return 0
+      docker pull -q "$ref" >/dev/null 2>&1 && return 0
+      sleep $((a * 3))
+    done
+    bad "could not pull ${ref}"; return 1
+  }
+  pull_retry "$image" || return
+  pull_retry "$STUB_IMAGE" || return
+  pull_retry "$CLIENT_IMAGE" || return
 
   mkdir -p "${work}/certs" "${work}/traefik"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
@@ -181,7 +211,7 @@ runtime_checks() {
   docker network create "$net" >/dev/null 2>&1 || { bad "could not create a docker network"; return; }
 
   start_stub() { # <alias> <port>
-    local n="edgechk-$1-$$"
+    local n="w2-1752u1-$1-$$"
     names+=("$n")
     docker run -d --name "$n" --network "$net" --network-alias "$1" -e "WHOAMI_PORT_NUMBER=$2" "$STUB_IMAGE" >/dev/null 2>&1 \
       || { bad "could not start the $1 stub"; return 1; }
@@ -197,7 +227,7 @@ runtime_checks() {
     TETRIX_TLS_MODE=self_signed TETRIX_HOST="$HOST_NAME" TETRIX_TRAEFIK_DIR="$out" \
       TETRIX_DEPLOYMENT_MODE=dev TETRIX_HSTS_MAX_AGE="$hsts" bash "${ROOT}/scripts/render-traefik-tls.sh" >/dev/null \
       || { bad "renderer failed for ${label}"; return 1; }
-    local n="edgechk-traefik-${label}-$$"
+    local n="w2-1752u1-traefik-${label}-$$"
     names+=("$n")
     docker run -d --name "$n" --network "$net" --network-alias edge-"$label" -p 127.0.0.1::80 \
       -v "${out}/traefik.yml:/etc/traefik/traefik.yml:ro" -v "${out}/dynamic:/etc/traefik/dynamic:ro" \
@@ -211,14 +241,23 @@ runtime_checks() {
     return 1
   }
 
-  # in_client <script>: run a command in an OpenSSL 3.5 client on the network.
-  in_client() {
-    docker run --rm --network "$net" "$CLIENT_IMAGE" sh -c "timeout 90 apk add -q --no-cache openssl curl >/dev/null 2>&1; timeout 60 sh -c \"\$1\"" _ "$1" 2>&1
-  }
+  # One long-lived OpenSSL 3.5 client on the network; packages are installed once.
+  client="w2-1752u1-client-$$"
+  names+=("$client")
+  docker run -d --name "$client" --network "$net" "$CLIENT_IMAGE" sleep 900 >/dev/null 2>&1 \
+    || { bad "could not start the client container"; return 1; }
+  local a installed=no
+  for a in 1 2 3; do
+    if docker exec "$client" sh -c 'timeout 90 apk add -q --no-cache openssl curl' >/dev/null 2>&1; then installed=yes; break; fi
+    sleep $((a * 3))
+  done
+  [ "$installed" = yes ] || { bad "could not install openssl and curl in the client"; return 1; }
+  # in_client <script>: run a command in that client.
+  in_client() { docker exec "$client" timeout 60 sh -c "$1" 2>&1; }
   EDGE="edge-off"
   start_edge off "" || return
   local nport
-  nport="$(docker port "edgechk-traefik-off-$$" 80/tcp | head -1 | sed 's/.*://')"
+  nport="$(docker port "w2-1752u1-traefik-off-$$" 80/tcp | head -1 | sed 's/.*://')"
 
   # Redirect, from the host side (cleartext only ever goes to the local container).
   local r
@@ -239,12 +278,18 @@ runtime_checks() {
   # what it should; the dot-segment request must not reach it as the internal path.
   c="$(in_client "curl -sk --max-time 10 --path-as-is --resolve ${HOST_NAME}:443:\$(getent hosts ${EDGE} | cut -d' ' -f1) https://${HOST_NAME}/hooks/probe")"
   printf '%s' "$c" | grep -q '^GET /hooks/probe' && ok "control: /hooks/probe reaches the collectors stub" || bad "control request did not reach the stub: $(printf '%s' "$c" | head -2 | tr '\n' ' ')"
-  c="$(in_client "curl -sk --max-time 10 --path-as-is --resolve ${HOST_NAME}:443:\$(getent hosts ${EDGE} | cut -d' ' -f1) 'https://${HOST_NAME}/hooks/../api/v1/internal/x'")"
-  verdict_path_not_reached "$c" && ok "/hooks/../api/v1/internal/x never reaches the backend as an internal or dot-segment path" || bad "the backend saw the internal or dot-segment path: $(printf '%s' "$c" | grep '^GET' | head -2 | tr '\n' ' ')"
+  local p
+  for p in '/hooks/../api/v1/internal/x' '/hooks/%2e%2e/api/v1/internal/x'; do
+    c="$(in_client "curl -sk --max-time 10 --path-as-is --resolve ${HOST_NAME}:443:\$(getent hosts ${EDGE} | cut -d' ' -f1) 'https://${HOST_NAME}${p}'")"
+    if verdict_path_denied "$c"; then ok "${p} is resolved before routing and lands on the internal-deny router"
+    else bad "${p} did not land on the internal-deny router: $(printf '%s' "$c" | grep -m1 -E '^GET|^HTTP' || echo 'no response')"; fi
+  done
 
   # HSTS off by default, on when asked.
   c="$(in_client "curl -skI --max-time 10 --resolve ${HOST_NAME}:443:\$(getent hosts ${EDGE} | cut -d' ' -f1) https://${HOST_NAME}/hooks/probe")"
-  verdict_has_hsts "$c" && bad "Strict-Transport-Security is present although HSTS is off" || ok "no Strict-Transport-Security when TETRIX_HSTS_MAX_AGE is empty"
+  if ! verdict_status_200 "$c"; then bad "HSTS-off check got no HTTP 200 response: $(printf '%s' "$c" | head -2 | tr '\r\n' '  ')"
+  elif verdict_has_hsts "$c"; then bad "Strict-Transport-Security is present although HSTS is off"
+  else ok "a real 200 response carries no Strict-Transport-Security when TETRIX_HSTS_MAX_AGE is empty"; fi
 
   EDGE="edge-on"
   start_edge on 31536000 || return
@@ -286,6 +331,10 @@ self_test() {
   sed -i.bak 's#"      minVersion: VersionTLS12",#"      minVersion: VersionTLS12", "      curvePreferences: [CurveP256]",#' "${w}/curves/scripts/render-traefik-tls.sh"
   must_fail "an explicit curvePreferences" static_checks "${w}/curves"
 
+  mkdir_copy ciphers
+  sed -i.bak 's#"      minVersion: VersionTLS12",#"      minVersion: VersionTLS12", "      cipherSuites: [TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256]",#' "${w}/ciphers/scripts/render-traefik-tls.sh"
+  must_pass "a TLS 1.2 cipherSuites allow-list is allowed" static_checks "${w}/ciphers"
+
   mkdir_copy nofloor
   sed -i.bak 's#"      minVersion: VersionTLS12",#"      minVersion: VersionTLS10",#' "${w}/nofloor/scripts/render-traefik-tls.sh"
   must_fail "a TLS floor below 1.2" static_checks "${w}/nofloor"
@@ -307,9 +356,14 @@ self_test() {
   must_fail "a handshake that is not TLS 1.2" verdict_tls12_ok "Protocol version: TLSv1.3"
   must_fail "a classical-only group" verdict_pq_group "Negotiated TLS1.3 group: X25519"
   must_pass "the hybrid group" verdict_pq_group "Negotiated TLS1.3 group: X25519MLKEM768"
-  must_fail "the internal path reaching the backend" verdict_path_not_reached $'Hostname: x\nGET /api/v1/internal/x HTTP/1.1'
-  must_fail "a raw dot-segment reaching the backend" verdict_path_not_reached $'GET /hooks/../api/v1/internal/x HTTP/1.1'
-  must_pass "the rewritten path" verdict_path_not_reached $'GET /__tetrix/not-routed HTTP/1.1'
+  must_pass "the internal-deny rewrite passes the path verdict" verdict_path_denied $'Hostname: x\nGET /__tetrix/not-routed HTTP/1.1'
+  must_fail "a 301 instead of the rewrite" verdict_path_denied $'HTTP/1.1 301 Moved Permanently\n'
+  must_fail "an empty response (curl failed)" verdict_path_denied ""
+  must_fail "the internal path reaching the backend" verdict_path_denied $'GET /api/v1/internal/x HTTP/1.1'
+  must_fail "a raw encoded dot-segment reaching the backend" verdict_path_denied $'GET /hooks/%2e%2e/api/v1/internal/x HTTP/1.1'
+  must_pass "a 200 status line is recognised" verdict_status_200 $'HTTP/2 200\r\nserver: x\r\n'
+  must_fail "an empty response is not a 200" verdict_status_200 ""
+  must_fail "a 502 is not a 200" verdict_status_200 $'HTTP/2 502\r\n'
   must_pass "an HSTS header is recognised" verdict_has_hsts $'HTTP/2 200\r\nstrict-transport-security: max-age=31536000\r\n'
   must_fail "a missing HSTS header" verdict_has_hsts $'HTTP/2 200\r\n'
 

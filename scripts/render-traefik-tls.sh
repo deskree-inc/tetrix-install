@@ -96,7 +96,7 @@ if hsts > 0:
     ])
 
 # TLS 1.2 is the floor in both modes. There is deliberately no curvePreferences
-# or cipherSuites key: an explicit list would drop the default hybrid
+# key: an explicit curve list would drop the default hybrid
 # post-quantum group (X25519MLKEM768) that the pinned Traefik offers.
 tls_options = [
     "  options:",
