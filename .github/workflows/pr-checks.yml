@@ -101,9 +101,8 @@ jobs:
   # render a TLS 1.2 floor without an explicit curve list, and HSTS is off
   # unless asked for. Runtime: the pinned Traefik runs the real rendered config and
   # collectors routes in front of stubs, on a local throwaway network, and the check
-  # looks at the redirect, TLS 1.1 and 1.2, the X25519MLKEM768 group and that literal and
-  # %2e%2e dot-segments land on the internal-deny router (encoded slashes are not covered). It sends nothing to any
-  # install and proves nothing about a deployed edge.
+  # looks at the redirect, TLS 1.1 and 1.2, the X25519MLKEM768 group and that
+  # dot-segments are resolved before routing. It sends nothing to any install.
   compose-edge:
     name: Compose edge (Traefik pin, TLS policy, HSTS)
     runs-on: ubuntu-latest

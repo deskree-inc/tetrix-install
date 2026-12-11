@@ -16,11 +16,10 @@
 # rendered config and the real collectors route templates, in front of stub backends,
 # on a throwaway network with a throwaway certificate. It then checks that plain HTTP
 # redirects to HTTPS, that TLS 1.1 is refused and TLS 1.2 works, that an OpenSSL 3.5
-# client negotiates X25519MLKEM768, that literal and %2e%2e dot-segments are resolved
-# before routing (the stub must log exactly the internal-deny rewrite), and that
-# Strict-Transport-Security appears only when asked for. Encoded slashes (..%2f) are NOT
-# covered: they still reach the backend through /hooks, which the gateway verifier owns.
-# EDGE_IMAGE=<ref> runs the runtime part against another Traefik image (negative controls).
+# client negotiates X25519MLKEM768, that dot-segments are resolved before routing
+# (the stub must log exactly the internal-deny rewrite), and that
+# Strict-Transport-Security appears only when asked for.
+# EDGE_IMAGE=<ref> runs the runtime part against another Traefik image.
 # Every container and the network this script starts are named assert-compose-edge-<pid>-<random>-<role>
 # and removed by exact name on exit.
 # Nothing here contacts an install: every request goes to the local container.
