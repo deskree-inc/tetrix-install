@@ -4,11 +4,26 @@ Public installers for **Tetrix Enterprise**: Docker Compose (this repository)
 and Helm via a published OCI chart. You do **not** need access to any other
 Deskree GitHub repository.
 
-Latest published release: **1.1.39**
-([GitHub Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.39)).
-This tree's `VERSION` is **1.1.40**, not published yet. It matches Helm chart 1.1.40 and moves
-the daemon/remote to `sha-c97172b` and the collectors and pack runner to `sha-6163252`. No
-migration; two new optional daemon env keys. In 1.1.40:
+Latest published release: **1.1.40**
+([GitHub Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.40)).
+This tree's `VERSION` is **1.1.41**, not published yet. It matches Helm chart 1.1.41, a
+maintenance release that prepares installs for an upcoming update. Every Docker Compose image pin
+is exactly the one 1.1.40 shipped, and so are the compose file and every script a customer runs.
+No migration, no new settings, no permission changes. In 1.1.41:
+
+- **Helm: the in-app updater is ready for the next release.** Updating to 1.1.41 installs a newer
+  platform updater (`sha-17c99cc`, was `sha-349d602`), which the next release needs to update an
+  install in place. Install 1.1.41 before that release arrives; updating from 1.1.28 or later is
+  supported. The updater updates itself during the update.
+- **Tetrix Cloud: steadier pack connections.** The proxy that carries pack network traffic on
+  Tetrix Cloud VMs now has CPU and memory limits sized to the plan, like every other service. It
+  restarts during the update, so a pack running at that moment loses its open connections for up
+  to 30 seconds.
+- **Docker Compose:** no image changes.
+
+1.1.40 (published) matches Helm chart 1.1.40 and moves the daemon/remote to `sha-c97172b` and the
+collectors and pack runner to `sha-6163252`. No migration; two new optional daemon env keys. In
+1.1.40:
 
 - **Syncs no longer stall on the search index as it grows.** The keyword index (Meilisearch) made
   every metadata key filterable and kept facet search on, so each write rebuilt a filter table per
@@ -350,7 +365,7 @@ TLS (cert-manager ClusterIssuer **or** a pre-created TLS secret).
 ```bash
 helm upgrade --install tetrix \
   oci://registry-1.docker.io/deskree/tetrixaidb-chart \
-  --version 1.1.39 \
+  --version 1.1.40 \
   --namespace tetrix --create-namespace \
   --timeout 25m --wait=false \
   --set ingress.host=tetrix.yourcompany.com \
@@ -367,7 +382,7 @@ A starter values file is in [`helm/values-example.yaml`](helm/values-example.yam
 A commented customer-safe skeleton is [`helm/values-reference.yaml`](helm/values-reference.yaml).
 The curated parameter catalog (every typical key, Table 1.8-G secret keys, unlicensed
 path, external DBs, opt-in collectors) is **[`HELM.md`](HELM.md)**.
-You can also `helm show values oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.39`
+You can also `helm show values oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.40`
 for the machine-readable full catalog.
 
 **Without a license token** (Docker Hub / air-gapped / your own mirror).
@@ -376,7 +391,7 @@ secret first or pods stay in `ImagePullBackOff`:
 
 ```bash
 helm upgrade --install tetrix \
-  oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.39 \
+  oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.40 \
   --namespace tetrix --create-namespace \
   --timeout 25m --wait=false \
   --set ingress.host=tetrix.yourcompany.com \
@@ -419,11 +434,11 @@ download, not a tampered release.
 **Pinned version (stricter):** pass the exact version and a SHA-256 you took from
 the release page or from Deskree. It is the `bundle_sha256` field of the
 `public-release.json` asset of the
-[v1.1.39 Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.39):
+[v1.1.40 Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.40):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/deskree-inc/tetrix-install/main/scripts/download.sh \
-  | bash -s -- --version 1.1.39 --sha256 ef82518178cdf8924fa344f720c72495e4e24138a75fd64b038de5c357555466 ~/tetrix-docker
+  | bash -s -- --version 1.1.40 --sha256 c5a1827f185062c3b1401b38f5de254e2f7226a2283b9ca766ec321f2097ba80 ~/tetrix-docker
 cd ~/tetrix-docker
 ```
 
