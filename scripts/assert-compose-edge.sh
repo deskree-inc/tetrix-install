@@ -21,8 +21,8 @@
 # Strict-Transport-Security appears only when asked for. Encoded slashes (..%2f) are NOT
 # covered: they still reach the backend through /hooks, which the gateway verifier owns.
 # EDGE_IMAGE=<ref> runs the runtime part against another Traefik image (negative controls).
-# Every container and the network this script starts are named w2-1752u1-* and removed
-# by exact name on exit.
+# Every container and the network this script starts are named assert-compose-edge-<pid>-<random>-<role>
+# and removed by exact name on exit.
 # Nothing here contacts an install: every request goes to the local container.
 # shellcheck disable=SC2015,SC2016  # ok() always succeeds; envsubst takes a literal variable list
 set -uo pipefail
@@ -169,12 +169,16 @@ runtime_checks() {
 
   names=()
   work="$(mktemp -d "${TMPDIR:-/tmp}/assert-compose-edge.XXXXXX")"
-  net="w2-1752u1-net-$$"
+  # One unique prefix per run, so cleanup can only ever name what this run created.
+  run_id="$$-$(LC_ALL=C tr -dc 'a-z0-9' </dev/urandom | head -c 8)"
+  prefix="assert-compose-edge-${run_id}"
+  net="${prefix}-net"
+  net_created=no
   # Removes exactly what this run created: the containers in names[] (exact names),
   # its own network and its own temp directory. No pattern, no prune.
   cleanup() {
     for n in "${names[@]:-}"; do [ -n "$n" ] && docker rm -f "$n" >/dev/null 2>&1; done
-    docker network rm "$net" >/dev/null 2>&1
+    [ "$net_created" = yes ] && docker network rm "$net" >/dev/null 2>&1
     rm -rf "${work:?}"
   }
   trap cleanup EXIT
@@ -209,12 +213,13 @@ runtime_checks() {
   done
 
   docker network create "$net" >/dev/null 2>&1 || { bad "could not create a docker network"; return; }
+  net_created=yes
 
   start_stub() { # <alias> <port>
-    local n="w2-1752u1-$1-$$"
-    names+=("$n")
+    local n="${prefix}-$1"
     docker run -d --name "$n" --network "$net" --network-alias "$1" -e "WHOAMI_PORT_NUMBER=$2" "$STUB_IMAGE" >/dev/null 2>&1 \
       || { bad "could not start the $1 stub"; return 1; }
+    names+=("$n")
   }
   start_stub gateway 4181 || return
   start_stub collectors-api 8080 || return
@@ -227,12 +232,12 @@ runtime_checks() {
     TETRIX_TLS_MODE=self_signed TETRIX_HOST="$HOST_NAME" TETRIX_TRAEFIK_DIR="$out" \
       TETRIX_DEPLOYMENT_MODE=dev TETRIX_HSTS_MAX_AGE="$hsts" bash "${ROOT}/scripts/render-traefik-tls.sh" >/dev/null \
       || { bad "renderer failed for ${label}"; return 1; }
-    local n="w2-1752u1-traefik-${label}-$$"
-    names+=("$n")
+    local n="${prefix}-traefik-${label}"
     docker run -d --name "$n" --network "$net" --network-alias edge-"$label" -p 127.0.0.1::80 \
       -v "${out}/traefik.yml:/etc/traefik/traefik.yml:ro" -v "${out}/dynamic:/etc/traefik/dynamic:ro" \
       -v "${work}/certs:/certs:ro" "$image" >/dev/null 2>&1 \
       || { bad "could not start ${image}"; return 1; }
+    names+=("$n")
     for _ in $(seq 1 40); do
       docker exec "$n" traefik healthcheck --ping >/dev/null 2>&1 && return 0
       sleep 0.5
@@ -242,10 +247,10 @@ runtime_checks() {
   }
 
   # One long-lived OpenSSL 3.5 client on the network; packages are installed once.
-  client="w2-1752u1-client-$$"
-  names+=("$client")
+  client="${prefix}-client"
   docker run -d --name "$client" --network "$net" "$CLIENT_IMAGE" sleep 900 >/dev/null 2>&1 \
     || { bad "could not start the client container"; return 1; }
+  names+=("$client")
   local a installed=no
   for a in 1 2 3; do
     if docker exec "$client" sh -c 'timeout 90 apk add -q --no-cache openssl curl' >/dev/null 2>&1; then installed=yes; break; fi
@@ -257,7 +262,7 @@ runtime_checks() {
   EDGE="edge-off"
   start_edge off "" || return
   local nport
-  nport="$(docker port "w2-1752u1-traefik-off-$$" 80/tcp | head -1 | sed 's/.*://')"
+  nport="$(docker port "${prefix}-traefik-off" 80/tcp | head -1 | sed 's/.*://')"
 
   # Redirect, from the host side (cleartext only ever goes to the local container).
   local r
