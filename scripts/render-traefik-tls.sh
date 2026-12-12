@@ -12,6 +12,11 @@
 #   TETRIX_ACME_EMAIL    ACME registration address
 #   TETRIX_ACME_CA_SERVER  ACME directory (default: Let's Encrypt production)
 #   TETRIX_DEPLOYMENT_MODE dev (default) | cloud
+#   TETRIX_HSTS_MAX_AGE  empty (default) = no Strict-Transport-Security header;
+#                        a positive integer of seconds (at most 9 digits) turns it on
+#                        for every response on the websecure entrypoint. It is
+#                        validated here, not in the template: anything that is not
+#                        digits is refused rather than written into the config.
 #
 # ACME is accepted ONLY in cloud mode and ONLY for a *.tetrix.deskree.com host.
 # That is not a style rule: Let's Encrypt HTTP-01 needs a publicly resolvable
@@ -59,9 +64,16 @@ if [ "$MODE" = "acme" ] && [ "$DEPLOY_MODE" != "cloud" ]; then
   exit 2
 fi
 
+# HSTS is an allow-list: empty (off) or 1-9 digits. Nothing else is rendered.
+HSTS_MAX_AGE="${TETRIX_HSTS_MAX_AGE:-}"
+if [ -n "$HSTS_MAX_AGE" ] && ! printf '%s' "$HSTS_MAX_AGE" | grep -Eq '^[0-9]{1,9}$'; then
+  echo "ERROR: TETRIX_HSTS_MAX_AGE must be empty or 1-9 digits of seconds" >&2
+  exit 2
+fi
+
 install -d -m 0755 "${OUT_DIR}/dynamic"
 
-MODE="$MODE" ACME_EMAIL="$ACME_EMAIL" ACME_CA="$ACME_CA" \
+MODE="$MODE" HSTS_MAX_AGE="$HSTS_MAX_AGE" ACME_EMAIL="$ACME_EMAIL" ACME_CA="$ACME_CA" \
 STATIC_TPL="$STATIC_TPL" TLS_TPL="$TLS_TPL" OUT_DIR="$OUT_DIR" \
 python3 <<'PY'
 import os
@@ -70,12 +82,37 @@ import pathlib
 mode = os.environ["MODE"]
 out = pathlib.Path(os.environ["OUT_DIR"])
 
-if mode == "acme":
-    websecure_tls = "\n".join([
-        "    http:",
-        "      tls:",
-        "        certResolver: letsencrypt",
+# Strict-Transport-Security is off unless an operator sets a positive max age.
+# It is attached to the websecure entrypoint, so no router needs to name it.
+hsts = int(os.environ["HSTS_MAX_AGE"] or "0")
+hsts_block = None
+if hsts > 0:
+    hsts_block = "\n".join([
+        "http:",
+        "  middlewares:",
+        "    security-headers:",
+        "      headers:",
+        f"        stsSeconds: {hsts}",
     ])
+
+# TLS 1.2 is the floor in both modes. There is deliberately no curvePreferences
+# key: an explicit curve list would drop the default hybrid
+# post-quantum group (X25519MLKEM768) that the pinned Traefik offers.
+tls_options = [
+    "  options:",
+    "    default:",
+    "      minVersion: VersionTLS12",
+]
+
+# One http: key under websecure. The ACME resolver and the HSTS middleware both
+# live there, so they are rendered together: two http: keys would be a
+# duplicate YAML key and the last would silently win.
+websecure_http = []
+if hsts_block:
+    websecure_http += ["      middlewares:", "        - security-headers@file"]
+
+if mode == "acme":
+    websecure_http += ["      tls:", "        certResolver: letsencrypt"]
     acme_resolver = "\n".join([
         "",
         "certificatesResolvers:",
@@ -90,12 +127,8 @@ if mode == "acme":
     tls_block = "\n".join([
         "# ACME mode: the letsencrypt resolver owns the certificate. No certFile.",
         "tls:",
-        "  options:",
-        "    default:",
-        "      minVersion: VersionTLS12",
-    ])
+    ] + tls_options)
 else:
-    websecure_tls = None
     acme_resolver = None
     tls_block = "\n".join([
         "tls:",
@@ -107,7 +140,11 @@ else:
         "      defaultCertificate:",
         "        certFile: /certs/cert.pem",
         "        keyFile: /certs/key.pem",
-    ])
+    ] + tls_options)
+
+websecure_tls = "\n".join(["    http:"] + websecure_http) if websecure_http else None
+if hsts_block:
+    tls_block = tls_block + "\n" + hsts_block
 
 
 def render(template: pathlib.Path, markers: dict) -> str:
