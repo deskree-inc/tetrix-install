@@ -4,12 +4,28 @@ Public installers for **Tetrix Enterprise**: Docker Compose (this repository)
 and Helm via a published OCI chart. You do **not** need access to any other
 Deskree GitHub repository.
 
-Latest published release: **1.1.41**
-([GitHub Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.41)).
-1.1.41 matches Helm chart 1.1.41, a maintenance release that prepares installs for an upcoming
-update. Every Docker Compose image pin is exactly the one 1.1.40 shipped, and so are the compose
+Latest published release: **1.1.42**
+([GitHub Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.42)).
+1.1.42 matches Helm chart 1.1.42, a maintenance release that prepares installs for an upcoming
+update. Every Docker Compose image pin is exactly the one 1.1.41 shipped, and so are the compose
 file and every script a customer runs. No migration, no new settings, no permission changes.
-No manual steps are needed. In 1.1.41:
+No manual steps are needed. In 1.1.42:
+
+- **Helm: the in-app updater is ready for the next release.** Updating to 1.1.42 installs a newer
+  platform updater (`sha-a4419ad`, was `sha-17c99cc`) and records a small marker that the next
+  release checks before it updates your install. Install 1.1.42 before that release arrives;
+  updating from 1.1.28 or later is supported. The updater updates itself during the update. The
+  chart adds one ConfigMap, `<release>-name-family`, and a metadata label on each chart object. No
+  object is renamed or recreated. Every other image is unchanged from 1.1.41.
+- **Helm: clearer chart comments.** Comments in the chart's values and templates were rewritten in
+  plain language. No setting or default changed.
+- **Helm rollback:** rolling back to 1.1.41 removes the marker again, and the next release will ask
+  you to update to 1.1.42 first.
+- **Docker Compose:** no image changes.
+
+1.1.41 (published) matches Helm chart 1.1.41, a maintenance release that prepared installs for an
+upcoming update. Every Docker Compose image pin is exactly the one 1.1.40 shipped. No migration, no
+new settings, no permission changes. In 1.1.41:
 
 - **Helm: the in-app updater is ready for the next release.** Updating to 1.1.41 installs a newer
   platform updater (`sha-17c99cc`, was `sha-349d602`), which the next release needs to update an
@@ -366,7 +382,7 @@ TLS (cert-manager ClusterIssuer **or** a pre-created TLS secret).
 ```bash
 helm upgrade --install tetrix \
   oci://registry-1.docker.io/deskree/tetrixaidb-chart \
-  --version 1.1.41 \
+  --version 1.1.42 \
   --namespace tetrix --create-namespace \
   --timeout 25m --wait=false \
   --set ingress.host=tetrix.yourcompany.com \
@@ -383,7 +399,7 @@ A starter values file is in [`helm/values-example.yaml`](helm/values-example.yam
 A commented customer-safe skeleton is [`helm/values-reference.yaml`](helm/values-reference.yaml).
 The curated parameter catalog (every typical key, Table 1.8-G secret keys, unlicensed
 path, external DBs, opt-in collectors) is **[`HELM.md`](HELM.md)**.
-You can also `helm show values oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.41`
+You can also `helm show values oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.42`
 for the machine-readable full catalog.
 
 **Without a license token** (Docker Hub / air-gapped / your own mirror).
@@ -392,7 +408,7 @@ secret first or pods stay in `ImagePullBackOff`:
 
 ```bash
 helm upgrade --install tetrix \
-  oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.41 \
+  oci://registry-1.docker.io/deskree/tetrixaidb-chart --version 1.1.42 \
   --namespace tetrix --create-namespace \
   --timeout 25m --wait=false \
   --set ingress.host=tetrix.yourcompany.com \
@@ -433,9 +449,10 @@ fetched or doesn't hold a valid version and checksum. The checksum comes from th
 download, not a tampered release.
 
 **Pinned version (stricter):** pass the exact version and a SHA-256 you took from
-the release page or from Deskree. It is the `bundle_sha256` field of the
-`public-release.json` asset of the
-[v1.1.41 Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.41):
+the release page or from Deskree. It is the `bundle_sha256` field of the release's
+`public-release.json` asset. This example pins 1.1.41 from the
+[v1.1.41 Release](https://github.com/deskree-inc/tetrix-install/releases/tag/v1.1.41). To pin a
+later release, take both values from that release's `public-release.json`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/deskree-inc/tetrix-install/main/scripts/download.sh \
