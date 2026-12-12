@@ -129,7 +129,6 @@ ingress:
 # Licensing, admin, updater
 # ---------------------------------------------------------------------------
 # licensing:
-#   totalSeats: 10
 #   inviteEmail: true
 # adminApi:
 #   enabled: true

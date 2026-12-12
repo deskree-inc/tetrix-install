@@ -181,8 +181,10 @@ for new installs**.
 |-----------|---------|-------------|
 | `secrets.licenseToken` | *(empty)* | **Required** on a default install. Also mints the image-pull credential. |
 | `adminApi.updater.registryBroker.enabled` | `true` | Refresh the pull credential from the license. Turn off together with `global.imageOrigin=""`. |
-| `licensing.totalSeats` | `10` | Seat count (reflects your license). |
 | `licensing.inviteEmail` | `true` | Send invitation email from the app. |
+
+Your seat count comes from your license token; no chart setting changes it. Charts up to 1.1.40 also
+have `licensing.totalSeats`, which nothing reads; leave it unset (from 1.1.41 the chart warns if it is set).
 
 ### Administration and self-service upgrades
 
